@@ -24,6 +24,8 @@ export function ScannerPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [manualBarcode, setManualBarcode] = useState('');
   const [qrNotice, setQrNotice] = useState<string | null>(null);
+  const [zoomed, setZoomed] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -173,23 +175,71 @@ export function ScannerPage() {
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
             <h1 className="text-xl font-bold text-slate-900">Camera Barcode Scanner</h1>
             <p className="text-xs text-slate-500">
               Supports EAN-13, EAN-8, UPC-A, UPC-E, and Code 128
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              controlsRef.current?.stop();
-              navigate('/');
-            }}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-100"
-          >
-            Close
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const track = streamRef.current?.getVideoTracks()[0];
+                if (!track) return;
+                const nextZoom = !zoomed;
+                try {
+                  await track.applyConstraints({
+                    advanced: [{ zoom: nextZoom ? 2 : 1 } as MediaTrackConstraintSet],
+                  });
+                  setZoomed(nextZoom);
+                } catch {
+                  setQrNotice('2x zoom is not supported on this camera.');
+                }
+              }}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium ${
+                zoomed
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {zoomed ? '2x Zoom On' : '2x Zoom'}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const track = streamRef.current?.getVideoTracks()[0];
+                if (!track) return;
+                const nextTorch = !torchOn;
+                try {
+                  await track.applyConstraints({
+                    advanced: [{ torch: nextTorch } as MediaTrackConstraintSet],
+                  });
+                  setTorchOn(nextTorch);
+                } catch {
+                  setQrNotice('Flashlight is not supported on this camera.');
+                }
+              }}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium ${
+                torchOn
+                  ? 'bg-amber-500 text-white border-amber-500'
+                  : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {torchOn ? 'Flash On' : 'Flash'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                controlsRef.current?.stop();
+                navigate('/');
+              }}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-100"
+            >
+              Close
+            </button>
+          </div>
         </div>
 
         {status === 'error' ? (
