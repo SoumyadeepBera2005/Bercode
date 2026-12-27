@@ -279,3 +279,62 @@ export async function searchCachedProducts(query: string, page = 1, limit = 20) 
     },
   };
 }
+
+export async function addProductPrice(
+  rawBarcode: string,
+  input: {
+    priceType: 'MRP' | 'SELLING';
+    amount: number;
+    currency: string;
+    seller?: string | null;
+    source?: string;
+  }
+): Promise<ProductLookupResponse> {
+  const validation = validateBarcode(rawBarcode);
+  if (!validation.valid) {
+    throw new AppError(400, 'INVALID_BARCODE', validation.reason || 'Invalid barcode.');
+  }
+
+  const barcode = validation.code;
+  let product = await prisma.product.findUnique({ where: { barcode } });
+
+  if (!product) {
+    const lookup = await lookupProductByBarcode(barcode);
+    if (!lookup.found) {
+      throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found for this barcode.');
+    }
+    product = await prisma.product.findUnique({ where: { barcode } });
+  }
+
+  if (!product) {
+    throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found in database.');
+  }
+
+  await prisma.productPrice.create({
+    data: {
+      productId: product.id,
+      priceType: input.priceType,
+      amount: input.amount,
+      currency: input.currency.toUpperCase(),
+      seller: input.seller?.trim() || null,
+      source: input.source?.trim() || 'User observed',
+    },
+  });
+
+  const updated = await prisma.product.findUnique({
+    where: { barcode },
+    include: { prices: { orderBy: { observedAt: 'desc' } } },
+  });
+
+  if (!updated) {
+    throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found.');
+  }
+
+  const normalized = fromDb(updated);
+  return {
+    barcode,
+    found: true,
+    product: normalized,
+    missingFields: computeMissingFields(normalized),
+  };
+}

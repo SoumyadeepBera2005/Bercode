@@ -13,8 +13,14 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`);
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers as Record<string, string>),
+    },
+  });
   const data = await res.json();
   if (!res.ok) {
     throw new ApiError(
@@ -38,5 +44,23 @@ export const api = {
       items: SearchProductItem[];
       pagination: { page: number; limit: number; total: number; totalPages: number };
     }>(`/products/search?q=${encodeURIComponent(query.trim())}&page=${page}`);
+  },
+
+  addProductPrice(
+    barcode: string,
+    payload: {
+      priceType: 'MRP' | 'SELLING';
+      amount: number;
+      currency: string;
+      seller?: string;
+    }
+  ) {
+    return request<ProductLookupResponse>(
+      `/products/${encodeURIComponent(barcode.trim())}/prices`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
   },
 };

@@ -23,7 +23,15 @@ export function ProductDetailsPage() {
   const [loading, setLoading] = useState(!prefetched);
   const [error, setError] = useState<string | null>(null);
 
+  const [showPriceForm, setShowPriceForm] = useState(false);
+  const [priceType, setPriceType] = useState<'MRP' | 'SELLING'>('MRP');
+  const [priceAmount, setPriceAmount] = useState('');
+  const [seller, setSeller] = useState('');
+  const [savingPrice, setSavingPrice] = useState(false);
+  const [priceError, setPriceError] = useState<string | null>(null);
+
   useEffect(() => {
+    let active = true;
     if (prefetched) {
       addRecentScan({
         barcode,
@@ -32,10 +40,20 @@ export function ProductDetailsPage() {
       });
       setLoading(false);
       setError(null);
-      return;
+      // Silently refresh from backend to load any stored local prices
+      api
+        .lookupBarcode(barcode)
+        .then((res) => {
+          if (active && res.found && res.product) {
+            setData(res);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
     }
 
-    let active = true;
     setLoading(true);
     setError(null);
     setData(null);
@@ -222,6 +240,84 @@ export function ProductDetailsPage() {
           Unavailable fields from provider: {missingFields.join(', ')}
         </div>
       )}
+
+      <div className="border-t border-slate-100 pt-4 space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowPriceForm((v) => !v)}
+          className="text-sm font-medium text-teal-700 hover:underline"
+        >
+          {showPriceForm ? 'Hide Price Form' : '+ Add / Update Observed Price'}
+        </button>
+
+        {showPriceForm && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const num = Number(priceAmount);
+              if (!Number.isFinite(num) || num <= 0) {
+                setPriceError('Please enter a valid positive price.');
+                return;
+              }
+              setSavingPrice(true);
+              setPriceError(null);
+              try {
+                const updated = await api.addProductPrice(data.barcode, {
+                  priceType,
+                  amount: num,
+                  currency: 'INR',
+                  seller: seller.trim() || undefined,
+                });
+                setData(updated);
+                setPriceAmount('');
+                setSeller('');
+                setShowPriceForm(false);
+              } catch (err) {
+                setPriceError(err instanceof Error ? err.message : 'Failed to save price.');
+              } finally {
+                setSavingPrice(false);
+              }
+            }}
+            className="grid sm:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-xl"
+          >
+            <select
+              value={priceType}
+              onChange={(e) => setPriceType(e.target.value as 'MRP' | 'SELLING')}
+              className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm bg-white"
+            >
+              <option value="MRP">MRP (INR)</option>
+              <option value="SELLING">Selling Price (INR)</option>
+            </select>
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              required
+              placeholder="Amount (e.g. 5)"
+              value={priceAmount}
+              onChange={(e) => setPriceAmount(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            />
+            <input
+              type="text"
+              placeholder="Shop / source (optional)"
+              value={seller}
+              onChange={(e) => setSeller(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            />
+            <button
+              type="submit"
+              disabled={savingPrice}
+              className="px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium"
+            >
+              {savingPrice ? 'Saving...' : 'Save Price'}
+            </button>
+            {priceError && (
+              <p className="sm:col-span-4 text-xs text-red-600">{priceError}</p>
+            )}
+          </form>
+        )}
+      </div>
 
       <div className="flex gap-3 pt-2">
         <Link
