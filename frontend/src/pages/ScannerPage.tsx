@@ -130,7 +130,8 @@ export function ScannerPage() {
         ]);
 
         const reader = new BrowserMultiFormatReader(hints);
-        const controls = await reader.decodeFromVideoElement(
+        const controls = await reader.decodeFromStream(
+          stream,
           videoRef.current,
           (result) => {
             if (result) {
