@@ -1,0 +1,57 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum PriceType {
+  MRP
+  SELLING
+}
+
+model Product {
+  id                String         @id @default(uuid())
+  barcode           String         @unique @db.VarChar(32)
+  name              String         @db.VarChar(255)
+  brand             String?        @db.VarChar(150)
+  category          String?        @db.VarChar(150)
+  description       String?        @db.Text
+  imageUrl          String?        @map("image_url") @db.VarChar(512)
+  packQuantityValue Decimal?       @map("pack_quantity_value") @db.Decimal(12, 3)
+  packQuantityUnit  String?        @map("pack_quantity_unit") @db.VarChar(32)
+  manufacturer      String?        @db.VarChar(255)
+  countryOfOrigin   String?        @map("country_of_origin") @db.VarChar(150)
+  ingredients       Json?
+  allergens         Json?
+  nutrition         Json?
+  dietaryLabels     Json?          @map("dietary_labels")
+  source            String         @db.VarChar(100)
+  verificationStatus String        @default("provider") @map("verification_status") @db.VarChar(50)
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  prices            ProductPrice[]
+
+  @@index([name])
+  @@index([brand])
+  @@map("products")
+}
+
+model ProductPrice {
+  id         String    @id @default(uuid())
+  productId  String    @map("product_id")
+  priceType  PriceType @map("price_type")
+  amount     Decimal   @db.Decimal(12, 2)
+  currency   String    @default("INR") @db.VarChar(8)
+  seller     String?   @db.VarChar(150)
+  source     String    @db.VarChar(100)
+  observedAt DateTime  @default(now()) @map("observed_at")
+
+  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, priceType])
+  @@map("product_prices")
+}

@@ -1,0 +1,174 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
+import { BarcodeFormat, DecodeHintType } from '@zxing/library';
+
+export function ScannerPage() {
+  const navigate = useNavigate();
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const controlsRef = useRef<IScannerControls | null>(null);
+  const handledRef = useRef(false);
+
+  const [status, setStatus] = useState<'starting' | 'scanning' | 'error'>('starting');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [manualBarcode, setManualBarcode] = useState('');
+  const [qrNotice, setQrNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function startScanner() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setStatus('error');
+        setErrorMessage(
+          'Camera access is unavailable in this browser. Note that camera scanning requires HTTPS (except localhost).'
+        );
+        return;
+      }
+
+      const hints = new Map();
+      hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+        BarcodeFormat.EAN_13,
+        BarcodeFormat.EAN_8,
+        BarcodeFormat.UPC_A,
+        BarcodeFormat.UPC_E,
+        BarcodeFormat.CODE_128,
+        BarcodeFormat.QR_CODE,
+      ]);
+
+      const reader = new BrowserMultiFormatReader(hints);
+
+      try {
+        const devices = await BrowserMultiFormatReader.listVideoInputDevices();
+        if (!active) return;
+
+        if (devices.length === 0) {
+          setStatus('error');
+          setErrorMessage('No camera detected on this device. Use manual barcode entry below.');
+          return;
+        }
+
+        const rearCamera =
+          devices.find((d) => /back|rear|environment/i.test(d.label)) ?? devices[0];
+
+        if (!videoRef.current) return;
+
+        const controls = await reader.decodeFromVideoDevice(
+          rearCamera.deviceId,
+          videoRef.current,
+          (result) => {
+            if (!active || !result || handledRef.current) return;
+            const code = result.getText().trim();
+            if (!code) return;
+
+            if (/^https?:\/\//i.test(code)) {
+              setQrNotice(`QR text detected (not a retail product barcode): ${code}`);
+              return;
+            }
+
+            handledRef.current = true;
+            controlsRef.current?.stop();
+            navigate(`/product/${encodeURIComponent(code)}`);
+          }
+        );
+
+        if (!active) {
+          controls.stop();
+          return;
+        }
+
+        controlsRef.current = controls;
+        setStatus('scanning');
+      } catch {
+        if (!active) return;
+        setStatus('error');
+        setErrorMessage(
+          'Camera permission was denied or the camera could not be started. Please allow camera access or enter the barcode manually.'
+        );
+      }
+    }
+
+    startScanner();
+
+    return () => {
+      active = false;
+      controlsRef.current?.stop();
+    };
+  }, [navigate]);
+
+  function handleManualSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const code = manualBarcode.trim();
+    if (!code) return;
+    controlsRef.current?.stop();
+    navigate(`/product/${encodeURIComponent(code)}`);
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Camera Barcode Scanner</h1>
+            <p className="text-xs text-slate-500">
+              Supports EAN-13, EAN-8, UPC-A, UPC-E, and Code 128
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              controlsRef.current?.stop();
+              navigate('/');
+            }}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-100"
+          >
+            Close
+          </button>
+        </div>
+
+        {status === 'error' ? (
+          <div className="rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-800">
+            {errorMessage}
+          </div>
+        ) : (
+          <div className="relative overflow-hidden rounded-xl bg-black aspect-video flex items-center justify-center">
+            <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
+            <div className="pointer-events-none absolute inset-6 border-2 border-teal-400/80 rounded-xl" />
+            {status === 'starting' && (
+              <div className="absolute inset-0 bg-slate-900/70 flex items-center justify-center text-white text-sm">
+                Starting camera...
+              </div>
+            )}
+          </div>
+        )}
+
+        {qrNotice && (
+          <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+            {qrNotice}
+          </div>
+        )}
+
+        <form onSubmit={handleManualSubmit} className="pt-2 border-t border-slate-100 space-y-2">
+          <label className="block text-sm font-medium text-slate-700">
+            Manual Barcode Fallback
+          </label>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              placeholder="Enter barcode manually..."
+              value={manualBarcode}
+              onChange={(e) => setManualBarcode(e.target.value)}
+              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium"
+            >
+              Search Product
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
