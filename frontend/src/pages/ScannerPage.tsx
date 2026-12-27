@@ -3,10 +3,21 @@ import { useNavigate } from 'react-router-dom';
 import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 
+interface NativeBarcodeDetector {
+  detect(source: HTMLVideoElement): Promise<Array<{ rawValue?: string }>>;
+}
+
+declare global {
+  interface Window {
+    BarcodeDetector?: new (opts: { formats: string[] }) => NativeBarcodeDetector;
+  }
+}
+
 export function ScannerPage() {
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const handledRef = useRef(false);
 
   const [status, setStatus] = useState<'starting' | 'scanning' | 'error'>('starting');
@@ -16,6 +27,31 @@ export function ScannerPage() {
 
   useEffect(() => {
     let active = true;
+    let rafId = 0;
+
+    function stopAll() {
+      if (rafId) cancelAnimationFrame(rafId);
+      controlsRef.current?.stop();
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    }
+
+    function onDetected(rawCode: string) {
+      if (!active || handledRef.current) return;
+      const code = rawCode.trim();
+      if (!code) return;
+
+      if (/^https?:\/\//i.test(code)) {
+        setQrNotice(`QR text detected (not a retail product barcode): ${code}`);
+        return;
+      }
+
+      handledRef.current = true;
+      stopAll();
+      navigate(`/product/${encodeURIComponent(code)}`);
+    }
 
     async function startScanner() {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -26,46 +62,80 @@ export function ScannerPage() {
         return;
       }
 
-      const hints = new Map();
-      hints.set(DecodeHintType.TRY_HARDER, true);
-      hints.set(DecodeHintType.POSSIBLE_FORMATS, [
-        BarcodeFormat.EAN_13,
-        BarcodeFormat.EAN_8,
-        BarcodeFormat.UPC_A,
-        BarcodeFormat.UPC_E,
-        BarcodeFormat.CODE_128,
-        BarcodeFormat.CODE_39,
-        BarcodeFormat.ITF,
-        BarcodeFormat.QR_CODE,
-      ]);
-
-      const reader = new BrowserMultiFormatReader(hints);
-
       try {
-        if (!videoRef.current) return;
-
-        const controls = await reader.decodeFromConstraints(
-          {
-            video: {
-              facingMode: { ideal: 'environment' },
-              width: { ideal: 1920 },
-              height: { ideal: 1080 },
-            },
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
           },
+          audio: false,
+        });
+
+        if (!active || !videoRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        streamRef.current = stream;
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+        setStatus('scanning');
+
+        // Use hardware-accelerated native BarcodeDetector when available (Chrome / Edge / Android)
+        if (window.BarcodeDetector) {
+          const detector = new window.BarcodeDetector({
+            formats: [
+              'ean_13',
+              'ean_8',
+              'upc_a',
+              'upc_e',
+              'code_128',
+              'code_39',
+              'itf',
+              'qr_code',
+            ],
+          });
+
+          const loop = async () => {
+            if (!active || handledRef.current || !videoRef.current) return;
+            try {
+              const found = await detector.detect(videoRef.current);
+              if (found[0]?.rawValue) {
+                onDetected(found[0].rawValue);
+                return;
+              }
+            } catch {
+              // Ignore transient frame errors
+            }
+            rafId = requestAnimationFrame(loop);
+          };
+
+          rafId = requestAnimationFrame(loop);
+          return;
+        }
+
+        // Fallback to ZXing for browsers without native BarcodeDetector (e.g. Firefox / Safari)
+        const hints = new Map();
+        hints.set(DecodeHintType.TRY_HARDER, true);
+        hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+          BarcodeFormat.EAN_13,
+          BarcodeFormat.EAN_8,
+          BarcodeFormat.UPC_A,
+          BarcodeFormat.UPC_E,
+          BarcodeFormat.CODE_128,
+          BarcodeFormat.CODE_39,
+          BarcodeFormat.ITF,
+          BarcodeFormat.QR_CODE,
+        ]);
+
+        const reader = new BrowserMultiFormatReader(hints);
+        const controls = await reader.decodeFromVideoElement(
           videoRef.current,
           (result) => {
-            if (!active || !result || handledRef.current) return;
-            const code = result.getText().trim();
-            if (!code) return;
-
-            if (/^https?:\/\//i.test(code)) {
-              setQrNotice(`QR text detected (not a retail product barcode): ${code}`);
-              return;
+            if (result) {
+              onDetected(result.getText());
             }
-
-            handledRef.current = true;
-            controlsRef.current?.stop();
-            navigate(`/product/${encodeURIComponent(code)}`);
           }
         );
 
@@ -73,9 +143,7 @@ export function ScannerPage() {
           controls.stop();
           return;
         }
-
         controlsRef.current = controls;
-        setStatus('scanning');
       } catch {
         if (!active) return;
         setStatus('error');
@@ -89,7 +157,7 @@ export function ScannerPage() {
 
     return () => {
       active = false;
-      controlsRef.current?.stop();
+      stopAll();
     };
   }, [navigate]);
 
