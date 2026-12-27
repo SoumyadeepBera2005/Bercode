@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  createProduct,
   createProductPrice,
   getProductByBarcode,
   searchProducts,
@@ -9,6 +10,7 @@ const router = Router();
 
 router.get('/products/search', searchProducts);
 router.get('/products/:barcode', getProductByBarcode);
+router.post('/products', createProduct);
 router.post('/products/:barcode/prices', createProductPrice);
 
 export default router;

@@ -1,5 +1,6 @@
 import { env } from '../../config/env';
 import { OpenFactsProvider } from './openFactsProvider';
+import { OpenFdaProvider } from './openFdaProvider';
 import { ExternalProductData, ProductProvider, ProviderUnavailableError } from './types';
 import { UpcItemDbProvider } from './upcItemDbProvider';
 
@@ -26,6 +27,7 @@ const providers: ProductProvider[] = [
   openProductsFacts,
   openBeautyFacts,
   new UpcItemDbProvider(),
+  new OpenFdaProvider(),
 ];
 
 export async function searchExternalProducts(

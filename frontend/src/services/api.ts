@@ -63,4 +63,21 @@ export const api = {
       }
     );
   },
+
+  createProduct(payload: {
+    barcode: string;
+    name: string;
+    brand?: string;
+    category?: string;
+    packQuantityValue?: number;
+    packQuantityUnit?: string;
+    manufacturer?: string;
+    mrp?: number;
+    currency?: string;
+  }) {
+    return request<ProductLookupResponse>('/products', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 };

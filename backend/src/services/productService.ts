@@ -338,3 +338,78 @@ export async function addProductPrice(
     missingFields: computeMissingFields(normalized),
   };
 }
+
+export async function createOrUpdateProduct(input: {
+  barcode: string;
+  name: string;
+  brand?: string | null;
+  category?: string | null;
+  description?: string | null;
+  packQuantityValue?: number | null;
+  packQuantityUnit?: string | null;
+  manufacturer?: string | null;
+  mrp?: number | null;
+  currency?: string;
+}): Promise<ProductLookupResponse> {
+  const validation = validateBarcode(input.barcode);
+  if (!validation.valid) {
+    throw new AppError(400, 'INVALID_BARCODE', validation.reason || 'Invalid barcode.');
+  }
+
+  const barcode = validation.code;
+  const saved = await prisma.product.upsert({
+    where: { barcode },
+    update: {
+      name: input.name.trim(),
+      brand: input.brand?.trim() || null,
+      category: input.category?.trim() || null,
+      description: input.description?.trim() || null,
+      packQuantityValue: input.packQuantityValue ?? null,
+      packQuantityUnit: input.packQuantityUnit?.trim() || null,
+      manufacturer: input.manufacturer?.trim() || null,
+      source: 'User contributed',
+      verificationStatus: 'user_added',
+    },
+    create: {
+      barcode,
+      name: input.name.trim(),
+      brand: input.brand?.trim() || null,
+      category: input.category?.trim() || null,
+      description: input.description?.trim() || null,
+      packQuantityValue: input.packQuantityValue ?? null,
+      packQuantityUnit: input.packQuantityUnit?.trim() || null,
+      manufacturer: input.manufacturer?.trim() || null,
+      source: 'User contributed',
+      verificationStatus: 'user_added',
+    },
+  });
+
+  if (typeof input.mrp === 'number' && input.mrp > 0) {
+    await prisma.productPrice.create({
+      data: {
+        productId: saved.id,
+        priceType: 'MRP',
+        amount: input.mrp,
+        currency: (input.currency || 'INR').toUpperCase(),
+        source: 'User contributed',
+      },
+    });
+  }
+
+  const withPrices = await prisma.product.findUnique({
+    where: { id: saved.id },
+    include: { prices: { orderBy: { observedAt: 'desc' } } },
+  });
+
+  if (!withPrices) {
+    throw new AppError(500, 'SAVE_FAILED', 'Failed to load saved product.');
+  }
+
+  const normalized = fromDb(withPrices);
+  return {
+    barcode,
+    found: true,
+    product: normalized,
+    missingFields: computeMissingFields(normalized),
+  };
+}
