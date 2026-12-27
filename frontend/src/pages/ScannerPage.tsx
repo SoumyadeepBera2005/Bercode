@@ -27,34 +27,31 @@ export function ScannerPage() {
       }
 
       const hints = new Map();
+      hints.set(DecodeHintType.TRY_HARDER, true);
       hints.set(DecodeHintType.POSSIBLE_FORMATS, [
         BarcodeFormat.EAN_13,
         BarcodeFormat.EAN_8,
         BarcodeFormat.UPC_A,
         BarcodeFormat.UPC_E,
         BarcodeFormat.CODE_128,
+        BarcodeFormat.CODE_39,
+        BarcodeFormat.ITF,
         BarcodeFormat.QR_CODE,
       ]);
 
       const reader = new BrowserMultiFormatReader(hints);
 
       try {
-        const devices = await BrowserMultiFormatReader.listVideoInputDevices();
-        if (!active) return;
-
-        if (devices.length === 0) {
-          setStatus('error');
-          setErrorMessage('No camera detected on this device. Use manual barcode entry below.');
-          return;
-        }
-
-        const rearCamera =
-          devices.find((d) => /back|rear|environment/i.test(d.label)) ?? devices[0];
-
         if (!videoRef.current) return;
 
-        const controls = await reader.decodeFromVideoDevice(
-          rearCamera.deviceId,
+        const controls = await reader.decodeFromConstraints(
+          {
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            },
+          },
           videoRef.current,
           (result) => {
             if (!active || !result || handledRef.current) return;
@@ -148,10 +145,40 @@ export function ScannerPage() {
           </div>
         )}
 
-        <form onSubmit={handleManualSubmit} className="pt-2 border-t border-slate-100 space-y-2">
-          <label className="block text-sm font-medium text-slate-700">
-            Manual Barcode Fallback
-          </label>
+        <form onSubmit={handleManualSubmit} className="pt-2 border-t border-slate-100 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-sm font-medium text-slate-700">
+              Manual Barcode or Photo Scan (for tiny barcodes)
+            </label>
+            <label className="cursor-pointer px-3 py-1.5 rounded-lg border border-teal-700 text-teal-700 hover:bg-teal-50 text-xs font-semibold">
+              Scan from Photo
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const url = URL.createObjectURL(file);
+                  try {
+                    const hints = new Map();
+                    hints.set(DecodeHintType.TRY_HARDER, true);
+                    const imgReader = new BrowserMultiFormatReader(hints);
+                    const result = await imgReader.decodeFromImageUrl(url);
+                    const code = result.getText().trim();
+                    if (code) {
+                      controlsRef.current?.stop();
+                      navigate(`/product/${encodeURIComponent(code)}`);
+                    }
+                  } catch {
+                    setQrNotice('Could not detect a barcode in that photo. Try a sharper close-up or type it below.');
+                  } finally {
+                    URL.revokeObjectURL(url);
+                  }
+                }}
+              />
+            </label>
+          </div>
           <div className="flex gap-2">
             <input
               type="text"
